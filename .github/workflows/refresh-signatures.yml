@@ -1,0 +1,34 @@
+name: Refresh signatures
+
+# Windows clients reject feed manifests older than their expiry (at most 90 days).
+# Re-sign the current manifests weekly so an unchanged release stays installable.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: feed-publish
+  cancel-in-progress: false
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Re-sign manifests
+        env:
+          OSMIUM_UPDATE_SIGNING_KEY: ${{ secrets.OSMIUM_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OSMIUM_UPDATE_SIGNING_KEY" ]; then echo "::error::OSMIUM_UPDATE_SIGNING_KEY is not set"; exit 1; fi
+          pip install --quiet cryptography
+          python3 tools/osmium_feed.py resign --feed-dir .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898281+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Refresh signatures" || exit 0
+          git push
